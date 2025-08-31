@@ -20,6 +20,9 @@ from perturbnet.cinn.flow import *
 from perturbnet.genotypevae.genotypeVAE import *
 from perturbnet.data_vae.vae import *
 from perturbnet.cinn.flow_generate import SCVIZ_CheckNet2Net
+from umap import umap
+from tqdm import tqdm
+from ggplot import *
 
 # 加载单细胞RNA测序数据（Norman数据集）
 # H5AD格式是单细胞分析的标准数据格式
@@ -112,7 +115,7 @@ device = 'cuda' if torch.cuda.is_available() else 'cpu'
 
 # 加载预训练的基因型VAE模型
 # 这个模型用于处理基因本体(GO)注释数据
-path_genovae_model = "./../pretrained_model/genotypeVAE/model_params.pt"
+path_genovae_model = "/ssdwork/zangzelin/lck/zq/PerturbNet/PerturbNet_reproduce/pretrained_model/genotypeVAE/model_params.pt"
 model_genovae = GenotypeVAE().to(device)
 model_genovae.load_state_dict(torch.load(path_genovae_model, map_location = device))
 model_genovae.eval()  # 设置为评估模式
