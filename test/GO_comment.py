@@ -35,10 +35,38 @@ data_npz = sparse.load_npz(path_data).toarray()  # 将稀疏矩阵转换为密�
 path_geneanno = "/ssdwork/zangzelin/lck/zq/PerturbNet/PerturbNet_reproduce/pretrained_model/genotypeVAE/"
 gene_data = np.load(os.path.join(path_geneanno, 'gene.npy'))  # 加载基因名称列表
 
+# 首先查看GO注释数据库的基本信息
+print(f"=== GO comment annotation database information ===")
+print(f"GO comment annotation matrix shape: {data_npz.shape}")
+print(f"Total gene number: {len(gene_data)}")
+print(f"Total GO term number: {data_npz.shape[1]}")
+print(f"First 10 genes example: {gene_data[:10]}")
+
 # 处理特定基因的注释信息
 indices_with_anno = []  # 存储有注释的基因索引
 indices_lib = []        # 存储在库中找到的基因索引
-perturb_uni = np.array(["AHR", "ARID1A"])  # 目标扰动基因
+
+# 原始脚本只分析两个特定基因
+perturb_uni_original = np.array(["AHR", "ARID1A"])  # 原始目标扰动基因
+
+# 可以选择更多基因进行分析
+# 选项1：使用原始的两个基因
+# perturb_uni = perturb_uni_original
+
+# 选项2：从Norman数据集中获取所有扰动基因（取消注释下面的代码来使用）
+perturb_genes_from_data = adata.obs['perturb_string'].unique()
+perturb_genes_from_data = perturb_genes_from_data[perturb_genes_from_data != 'ctrl']  # 移除对照组
+print(f"Norman dataset perturbation genes: {perturb_genes_from_data}")
+perturb_uni = perturb_genes_from_data[:10]  # 取前10个基因作为示例
+
+# 选项3：随机选择一些在GO数据库中的基因（取消注释下面的代码来使用）
+# import random
+# random.seed(42)
+# random_genes = random.sample(list(gene_data), min(20, len(gene_data)))
+# perturb_uni = np.array(random_genes)
+
+print(f"Analysis target genes: {perturb_uni}")
+print(f"Target gene number: {len(perturb_uni)}")
 
 # 遍历目标基因，找到它们在基因库中的位置
 for i in range(perturb_uni.shape[0]):
@@ -48,10 +76,15 @@ for i in range(perturb_uni.shape[0]):
     if len(indice) != 0:  # 如果找到该基因
         indices_with_anno.append(i)
         indices_lib.append(indice[0])
+        print(f"Find gene {gene} at position {indice[0]}")
+    else:
+        print(f"Warning: gene {gene} not found in GO comment annotation database")
+
+print(f"Number of genes found in GO database: {len(indices_with_anno)}/{len(perturb_uni)}")
 
 # 提取目标基因的one-hot编码注释向量
 onehot_data = data_npz[indices_lib]
-print(onehot_data.shape)  # 打印注释数据的形状
+print(f"Extracted GO comment annotation data shape: {onehot_data.shape}")  # 打印注释数据的形状
 
 # 创建训练集和测试集分割
 # 按扰动类型进行分层采样，保持对照组分布
