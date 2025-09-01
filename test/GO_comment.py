@@ -57,7 +57,33 @@ perturb_uni_original = np.array(["AHR", "ARID1A"])  # 原始目标扰动基因
 perturb_genes_from_data = adata.obs['perturb_string'].unique()
 perturb_genes_from_data = perturb_genes_from_data[perturb_genes_from_data != 'ctrl']  # 移除对照组
 print(f"Norman dataset perturbation genes: {perturb_genes_from_data}")
-perturb_uni = perturb_genes_from_data[:10]  # 取前10个基因作为示例
+
+# 提取单独的基因名（处理组合扰动格式）
+individual_genes = set()
+for perturb_combo in perturb_genes_from_data:
+    if '/' in perturb_combo:
+        genes_in_combo = perturb_combo.split('/')
+        for gene in genes_in_combo:
+            if gene != 'ctrl':  # 排除对照标记
+                individual_genes.add(gene)
+    else:
+        if perturb_combo != 'ctrl':
+            individual_genes.add(perturb_combo)
+
+individual_genes = list(individual_genes)
+print(f"Extracted individual genes from Norman dataset: {individual_genes[:20]}...")  # 显示前20个
+print(f"Total unique individual genes: {len(individual_genes)}")
+
+# 检查这些基因在GO数据库中是否存在
+genes_in_go = []
+for gene in individual_genes:
+    if gene in gene_data:
+        genes_in_go.append(gene)
+
+print(f"Genes found in GO database: {len(genes_in_go)}/{len(individual_genes)}")
+print(f"First 10 genes that exist in GO database: {genes_in_go[:10]}")
+
+perturb_uni = np.array(genes_in_go[:20])  # 取前20个在GO数据库中存在的基因
 
 # 选项3：随机选择一些在GO数据库中的基因（取消注释下面的代码来使用）
 # import random
