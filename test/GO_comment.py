@@ -67,7 +67,16 @@ adata_train = adata[adata.obs.split_example == "train",:].copy()
 adata_test = adata[adata.obs.split_example == "test",:].copy()
 
 # 设置SCVI模型保存路径
+import shutil
 scvi_model_save_path = "./Norman_example/cellvae/"
+
+# 如果目录已存在，删除它
+if os.path.exists(scvi_model_save_path):
+    shutil.rmtree(scvi_model_save_path)
+    print(f"Removed existing directory: {scvi_model_save_path}")
+
+# 创建目录
+os.makedirs(scvi_model_save_path, exist_ok=True)
 
 # 设置SCVI数据格式
 # layer="counts"指定使用原始计数数据
