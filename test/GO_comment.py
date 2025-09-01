@@ -131,8 +131,16 @@ scvi_model_save_path = "./Norman_example/cellvae/"
 
 # 如果目录已存在，删除它
 if os.path.exists(scvi_model_save_path):
-    shutil.rmtree(scvi_model_save_path)
-    print(f"Removed existing directory: {scvi_model_save_path}")
+    try:
+        shutil.rmtree(scvi_model_save_path)
+        print(f"Removed existing directory: {scvi_model_save_path}")
+    except Exception as e:
+        print(f"Error removing directory: {e}")
+        # 使用带时间戳的新路径
+        import datetime
+        current_time = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+        scvi_model_save_path = f"./Norman_example/cellvae_{current_time}/"
+        print(f"Using new path: {scvi_model_save_path}")
 
 # 创建目录
 os.makedirs(scvi_model_save_path, exist_ok=True)
