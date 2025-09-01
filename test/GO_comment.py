@@ -120,188 +120,102 @@ model_genovae = GenotypeVAE().to(device)
 model_genovae.load_state_dict(torch.load(path_genovae_model, map_location = device))
 model_genovae.eval()  # 设置为评估模式
 
-# 准备条件嵌入数据
-# 为CINN（条件可逆神经网络）准备扰动嵌入和one-hot编码数据
-cond_stage_data, embeddings, perturbToEmbed= prepare_embeddings_cinn(adata_train,
-                                                                     perturbation_key = "perturb_string", 
-                                                                     trt_key = "ordered_all_trt", 
-                                                                     embed_key = "ordered_all_onehot")
-
-# 设置CINN模型保存路径
-path_cinn_model_save = "./Norman_example/cinn/"
-
-# 设置随机种子确保可重复性
-torch.manual_seed(42)
-
-# 创建条件平面耦合流模型
-# 这是CINN的核心组件，用于学习潜在空间的条件分布
-flow_model = ConditionalFlatCouplingFlow(conditioning_dim=10,      # 条件维度
-                                         embedding_dim=10,          # 嵌入维度
-                                         conditioning_depth=2,      # 条件网络深度
-                                         n_flows=20,               # 流层数量
-                                         in_channels=10,           # 输入通道数
-                                         hidden_dim=1024,          # 隐藏层维度
-                                         hidden_depth=2,           # 隐藏层深度
-                                         activation="none",        # 激活函数
-                                        conditioner_use_bn=True)    # 使用批归一化
-
-# 创建Net2Net流模型
-# 结合SCVI模型和基因型VAE模型的条件生成模型
-model_c = Net2NetFlow_scVIGenoFlow( configured_flow=flow_model,
-                                    cond_stage_data=cond_stage_data,
-                                    model_con=model_genovae,
-                                    scvi_model = scvi_model,
-                                    perturbToOnehotLib = perturbToEmbed,
-                                    oneHotData = embeddings)
+# 使用GenotypeVAE模型提取10维潜在表示
+print("GO comment data 10 dim embedding...")
+with torch.no_grad():
+    # 将onehot数据转换为tensor并移到设备上
+    onehot_tensor = torch.tensor(onehot_data, dtype=torch.float32).to(device)
     
+    # 通过编码器获取潜在表示
+    z_mean, z_logvar = model_genovae.encode(onehot_tensor)
     
-# 训练CINN模型
-model_c.to(device = device)
-model_c.train(n_epochs = 45, batch_size = 128, lr = 4.5e-6)  # 训练45个epoch，学习率4.5e-6
+    # 使用均值作为潜在表示（也可以使用采样的z）
+    latent_embeddings = z_mean.cpu().numpy()
+    
+    print(f"extracted latent representation shape: {latent_embeddings.shape}")
+    print(f"embedding dimension: {latent_embeddings.shape[1]}")
 
-# 保存训练好的模型
-model_c.save(path_cinn_model_save)
+# 保存10维嵌入数据
+np.save("result/GO_embeddings_10d.npy", latent_embeddings)
+print("10 dim embedding data saved as GO_embeddings_10d.npy")
 
-# 加载训练过程中的损失数据
-train_loss = np.load(path_cinn_model_save + 'train_loss.npy')
-valid_loss = np.load(path_cinn_model_save +'test_loss.npy')
+# 导入可视化所需的库
+from sklearn.manifold import TSNE
+from sklearn.decomposition import PCA
+import seaborn as sns
 
-# 合并训练和验证损失用于可视化
-trainvalid_loss = np.concatenate([train_loss.reshape([train_loss.shape[0], 1]), 
-									  valid_loss.reshape([valid_loss.shape[0], 1])], axis = 1)
-trainvalid_loss_pd = pd.DataFrame(trainvalid_loss)
-trainvalid_loss_pd.columns = ['train_loss', 'valid_loss']
-trainvalid_loss_pd['Epoch'] = list(range(trainvalid_loss_pd.shape[0]))
+# 使用t-SNE进行降维可视化
+print("Using t-SNE for dimension reduction...")
+tsne = TSNE(n_components=2, random_state=42, perplexity=min(30, latent_embeddings.shape[0]-1))
+embeddings_2d_tsne = tsne.fit_transform(latent_embeddings)
 
-# 加载训练时间并转换为分钟
-train_time = np.load(path_cinn_model_save  + 'training_time.npy')
-train_time = round(train_time/60.0, 1)
-
-# 绘制CINN训练损失曲线
-newfig = trainvalid_loss_pd.set_index('Epoch').plot(figsize = [8,6 ], fontsize = 20).get_figure()
-plt.title("Minutes: " + str(train_time))
-plt.savefig("Loss_CINN.png")
-
-
-# 重新加载训练好的CINN模型用于预测
-path_cinn_model_save = "./Norman_example/cinn/"
-device = 'cuda' if torch.cuda.is_available() else 'cpu'
-
-# 重新创建流模型结构
-flow_model = ConditionalFlatCouplingFlow(conditioning_dim=10,
-                                         embedding_dim=10,
-                                         conditioning_depth=2,
-                                         n_flows=20,
-                                         in_channels=10,
-                                         hidden_dim=1024,
-                                         hidden_depth=2,
-                                         activation="none",
-                                        conditioner_use_bn=True)
-
-# 重新创建Net2Net流模型
-model_c = Net2NetFlow_scVIGenoFlow( configured_flow=flow_model,
-                                    cond_stage_data=cond_stage_data,
-                                    model_con=model_genovae,
-                                    scvi_model = scvi_model,
-                                    perturbToOnehotLib = perturbToEmbed,
-                                    oneHotData = embeddings)
-
-# 加载训练好的模型参数
-model_c.load(path_cinn_model_save)
-model_c.to(device = device)
-
-# 设置测试数据格式并获取潜在表示
-scvi.data.setup_anndata(adata_test, layer = "counts")
-Zsample_test = scvi_model.get_latent_representation(adata = adata_test, give_mean = False)
-
-# 设置模型为评估模式
-model_c.eval()
-
-# 创建预测模型
-scvi_model_de = scvi_predictive_z(scvi_model)  # 创建SCVI解码器
-perturbnet_model = SCVIZ_CheckNet2Net(model_c, device, scvi_model_de)  # 创建PerturbNet预测模型
-
-# 获取训练数据的库大小潜在表示
-Lsample_obs = scvi_model.get_latent_library_size(adata = adata_train, give_mean = False)
-
-# 选择未见过的扰动进行预测
-unseen_pert = "FOXL2/ZNF318"  # 目标扰动基因组合
-pert_idx = np.where(adata_test.uns["ordered_all_trt"] == unseen_pert)[0][0]  # 找到扰动索引
-unseen_pert_embed = adata_test.uns["ordered_all_onehot"][pert_idx]  # 获取扰动的one-hot编码
-
-# 生成预测细胞
-n_cells = 200  # 生成200个细胞
-trt_input_onehot = np.tile(unseen_pert_embed, (n_cells, 1))  # 复制扰动编码
-
-# 通过基因型VAE获取扰动嵌入
-_, _, _, embdata_torch =  model_c.model_con(torch.tensor(trt_input_onehot).float().to(device))
-pert_embed = embdata_torch.cpu().detach().numpy()
-
-# 随机选择库大小样本
-Lsample_idx = np.random.choice(range(Lsample_obs.shape[0]), n_cells, replace=True)
-library_trt_latent =Lsample_obs[Lsample_idx]
-
-# 使用PerturbNet模型生成预测数据
-predict_latent, predict_data = perturbnet_model.sample_data(pert_embed, library_trt_latent)
-
-# 获取真实数据用于比较
-real_latent = Zsample_test[np.where(adata_test.obs.perturb_string  == unseen_pert)[0]]
-real_data = adata_test.layers["counts"].A[np.where(adata_test.obs.perturb_string  == unseen_pert)[0]]
-
-# 合并预测和真实数据用于UMAP可视化
-all_latent = np.concatenate([predict_latent, real_latent], axis = 0)
-cat_t = ["Real"] * real_latent.shape[0]      # 真实数据标签
-cat_g = ["Predict"] * predict_latent.shape[0] # 预测数据标签
-cat_rf_gt = np.append(cat_g, cat_t)
+# 使用PCA进行降维可视化（作为对比）
+print("Using PCA for dimension reduction...")
+pca = PCA(n_components=2, random_state=42)
+embeddings_2d_pca = pca.fit_transform(latent_embeddings)
 
 # 使用UMAP进行降维可视化
-trans = umap.UMAP(random_state=42, min_dist = 0.5, n_neighbors=30).fit(all_latent)
-X_embedded_pr = trans.transform(all_latent)
+print("Using UMAP for dimension reduction...")
+import umap.umap_ as umap_
+umap_reducer = umap_.UMAP(n_components=2, random_state=42)
+embeddings_2d_umap = umap_reducer.fit_transform(latent_embeddings)
 
-# 准备绘图数据
-df = X_embedded_pr.copy()
-df = pd.DataFrame(df)
-df['x-umap'] = X_embedded_pr[:,0]
-df['y-umap'] = X_embedded_pr[:,1]
-df['category'] = cat_rf_gt
-    
-# 绘制UMAP散点图
-chart_pr = ggplot(df, aes(x= 'x-umap', y= 'y-umap', colour = 'category') ) \
-    + geom_point(size=0.5, alpha = 0.5) \
-    + ggtitle("UMAP dimensions")
-chart_pr.save("UMAP_Genetic.png")
-print("UMAP_Genetic.png saved")
+# 创建可视化图表
+fig, axes = plt.subplots(2, 2, figsize=(15, 12))
 
-# 计算预测性能（R²值）
-normModel = NormalizedRevisionRSquare(largeCountData = adata_test.layers["counts"].A)
-r2_value, _, _ = normModel.calculate_r_square(real_data, predict_data)
+# 创建基因标签用于着色
+gene_labels = perturb_uni[indices_with_anno]
 
-# 生成背景数据用于轮廓图
-background_pert = []
-background_cell = []
-n_cells_bk = 20  # 每个背景扰动生成20个细胞
-highlights = [unseen_pert]  # 高亮显示的扰动
+# t-SNE可视化
+axes[0, 0].scatter(embeddings_2d_tsne[:, 0], embeddings_2d_tsne[:, 1], 
+                   c=range(len(gene_labels)), cmap='viridis', s=100, alpha=0.7)
+axes[0, 0].set_title('t-SNE: GO comment data 10 dim embedding', fontsize=14)
+axes[0, 0].set_xlabel('t-SNE dimension 1')
+axes[0, 0].set_ylabel('t-SNE dimension 2')
 
-# 遍历所有扰动生成背景数据
-for i in tqdm(range(len(adata.uns["ordered_all_trt"]))):
-    pert = adata.uns["ordered_all_trt"][i]
-    if pert in highlights:  # 跳过高亮扰动
-        continue
-    pert_embed_tmp = adata.uns["ordered_all_onehot"][i]
-    Lsample_idx = np.random.choice(range(Lsample_obs.shape[0]), n_cells, replace=True)
-    trt_input_fixed_bk = np.tile(pert_embed_tmp, (n_cells_bk, 1))
-    _, _, _, embdata_torch_bk =  model_c.model_con(torch.tensor(trt_input_fixed_bk).float().to(device))
-    pert_embed_bk = embdata_torch_bk.cpu().detach().numpy()
-    library_trt_latent = Lsample_obs[Lsample_idx]
-    predict_latent_bk, predict_data_bk = perturbnet_model.sample_data(pert_embed_bk, library_trt_latent)
-    
-    background_pert.append(pert_embed_bk )
-    background_cell.append(predict_latent_bk)
-    
-# 合并所有背景数据
-background_pert = np.concatenate(background_pert)
-background_cell = np.concatenate(background_cell)
+# 添加基因标签
+for i, gene in enumerate(gene_labels):
+    axes[0, 0].annotate(gene, (embeddings_2d_tsne[i, 0], embeddings_2d_tsne[i, 1]), 
+                        xytext=(5, 5), textcoords='offset points', fontsize=10)
 
-# 绘制轮廓图显示扰动空间映射
-contourplot_space_mapping(predict_latent, pert_embed, background_pert, background_cell, highlight_labels = ["FOXL2/ZNF318"], colors = ["red"])
+# PCA可视化
+axes[0, 1].scatter(embeddings_2d_pca[:, 0], embeddings_2d_pca[:, 1], 
+                   c=range(len(gene_labels)), cmap='viridis', s=100, alpha=0.7)
+axes[0, 1].set_title('PCA: GO comment data 10 dim embedding', fontsize=14)
+axes[0, 1].set_xlabel(f'PC1 (explained variance: {pca.explained_variance_ratio_[0]:.2%})')
+axes[0, 1].set_ylabel(f'PC2 (explained variance: {pca.explained_variance_ratio_[1]:.2%})')
+
+# 添加基因标签
+for i, gene in enumerate(gene_labels):
+    axes[0, 1].annotate(gene, (embeddings_2d_pca[i, 0], embeddings_2d_pca[i, 1]), 
+                        xytext=(5, 5), textcoords='offset points', fontsize=10)
+
+# UMAP可视化
+axes[1, 0].scatter(embeddings_2d_umap[:, 0], embeddings_2d_umap[:, 1], 
+                   c=range(len(gene_labels)), cmap='viridis', s=100, alpha=0.7)
+axes[1, 0].set_title('UMAP: GO comment data 10 dim embedding', fontsize=14)
+axes[1, 0].set_xlabel('UMAP dimension 1')
+axes[1, 0].set_ylabel('UMAP dimension 2')
+
+# 添加基因标签
+for i, gene in enumerate(gene_labels):
+    axes[1, 0].annotate(gene, (embeddings_2d_umap[i, 0], embeddings_2d_umap[i, 1]), 
+                        xytext=(5, 5), textcoords='offset points', fontsize=10)
+
+# 绘制10维嵌入的各维度分布
+axes[1, 1].boxplot([latent_embeddings[:, i] for i in range(latent_embeddings.shape[1])], 
+                   labels=[f'dimension{i+1}' for i in range(latent_embeddings.shape[1])])
+axes[1, 1].set_title('10 dim latent representation distribution', fontsize=14)
+axes[1, 1].set_xlabel('latent dimension')
+axes[1, 1].set_ylabel('value')
+axes[1, 1].tick_params(axis='x', rotation=45)
+
+plt.tight_layout()
+plt.savefig('result/GO_embeddings_visualization.png', dpi=300, bbox_inches='tight')
+print("visualization chart saved as GO_embeddings_visualization.png")
+
+# 保存降维后的数据
+np.save("result/GO_embeddings_2d_tsne.npy", embeddings_2d_tsne)
+np.save("result/GO_embeddings_2d_pca.npy", embeddings_2d_pca)
+np.save("result/GO_embeddings_2d_umap.npy", embeddings_2d_umap)
 
