@@ -22,7 +22,7 @@ from perturbnet.data_vae.vae import *
 from perturbnet.cinn.flow_generate import SCVIZ_CheckNet2Net
 # UMAP will be imported later when needed
 from tqdm import tqdm
-from ggplot import *
+# ggplot not needed for this visualization
 
 # 加载单细胞RNA测序数据（Norman数据集）
 # H5AD格式是单细胞分析的标准数据格式
