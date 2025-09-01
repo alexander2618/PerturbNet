@@ -20,7 +20,7 @@ from perturbnet.cinn.flow import *
 from perturbnet.genotypevae.genotypeVAE import *
 from perturbnet.data_vae.vae import *
 from perturbnet.cinn.flow_generate import SCVIZ_CheckNet2Net
-from umap import umap
+# UMAP will be imported later when needed
 from tqdm import tqdm
 from ggplot import *
 
@@ -134,6 +134,9 @@ with torch.no_grad():
     
     print(f"extracted latent representation shape: {latent_embeddings.shape}")
     print(f"embedding dimension: {latent_embeddings.shape[1]}")
+
+# 创建结果目录
+os.makedirs("result", exist_ok=True)
 
 # 保存10维嵌入数据
 np.save("result/GO_embeddings_10d.npy", latent_embeddings)
